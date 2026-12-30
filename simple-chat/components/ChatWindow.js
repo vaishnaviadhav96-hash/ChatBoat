@@ -38,6 +38,7 @@ import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
 import EmojiPicker from "./EmojiPicker";
 import ChatHeaderMenu from "./ChatHeaderMenu";
+import ImagePreviewModal from "./ImagePreviewModal";
 
 export default function ChatWindow({
   currentUser,
@@ -56,6 +57,7 @@ export default function ChatWindow({
   const [showSearch, setShowSearch] = useState(false);
   const [messageSearch, setMessageSearch] = useState("");
   const [clearingChat, setClearingChat] = useState(false);
+  const [previewPhotoOpen, setPreviewPhotoOpen] = useState(false);
 
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
@@ -378,15 +380,23 @@ export default function ChatWindow({
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <Avatar
-            uid={selectedUser?.uid}
-            name={selectedUser?.name}
-            email={selectedUser?.email}
-            photoURL={selectedUser?.photoURL}
-            size="md"
-            showStatus
-            isOnline={isOnline}
-          />
+          <button
+            type="button"
+            onClick={() => setPreviewPhotoOpen(true)}
+            title="View profile photo"
+            aria-label={`View ${selectedUser?.name || "user"}'s profile photo`}
+            className="rounded-full focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer shrink-0"
+          >
+            <Avatar
+              uid={selectedUser?.uid}
+              name={selectedUser?.name}
+              email={selectedUser?.email}
+              photoURL={selectedUser?.photoURL}
+              size="md"
+              showStatus
+              isOnline={isOnline}
+            />
+          </button>
           <div className="min-w-0">
             <h2 className="truncate text-sm sm:text-base font-semibold text-slate-900">
               {selectedUser?.name || selectedUser?.email}
@@ -599,6 +609,14 @@ export default function ChatWindow({
           </button>
         </form>
       </footer>
+      {/* Selected User Profile Photo Pop-up */}
+      <ImagePreviewModal
+        open={previewPhotoOpen}
+        photoURL={selectedUser?.photoURL}
+        name={selectedUser?.name || selectedUser?.email}
+        email={selectedUser?.email}
+        onClose={() => setPreviewPhotoOpen(false)}
+      />
     </section>
   );
 }

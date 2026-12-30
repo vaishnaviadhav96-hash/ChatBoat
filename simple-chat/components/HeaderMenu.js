@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Trash2,
+  Camera,
 } from "lucide-react";
 import {
   enableDesktopNotifications,
@@ -23,6 +24,36 @@ import {
 } from "@/lib/firebase-messaging";
 import { useAuth } from "@/contexts/AuthContext";
 import Avatar from "./Avatar";
+import ImagePreviewModal from "./ImagePreviewModal";
+
+function compressImageToDataUrl(file, size = 256, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the selected image."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image file."));
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Could not process image."));
+          return;
+        }
+        // Center-crop to square
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function HeaderMenu({
   currentUser,
@@ -32,7 +63,7 @@ export default function HeaderMenu({
   onUpdatePrefs,
 }) {
   const router = useRouter();
-  const { updateUserName, deleteAccount } = useAuth();
+  const { updateUserName, updateUserPhoto, deleteAccount } = useAuth();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | "settings" | "profile" | "confirm-delete"
@@ -42,7 +73,9 @@ export default function HeaderMenu({
   // Profile edit state
   const [editName, setEditName] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [profileMsg, setProfileMsg] = useState("");
+  const [previewPhotoOpen, setPreviewPhotoOpen] = useState(false);
 
   // Delete profile state
   const [deletingProfile, setDeletingProfile] = useState(false);
@@ -51,6 +84,7 @@ export default function HeaderMenu({
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const menuRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -95,6 +129,9 @@ export default function HeaderMenu({
     };
   }, [menuOpen]);
 
+  const isDesktopActive =
+    desktopStatus === "enabled" && notificationPrefs.desktop !== false;
+
   const handleEnableDesktop = async () => {
     if (!currentUser?.uid || desktopStatus === "loading") return;
     setDesktopStatus("loading");
@@ -102,11 +139,27 @@ export default function HeaderMenu({
     try {
       await enableDesktopNotifications(currentUser.uid);
       setDesktopStatus("enabled");
+      onUpdatePrefs({ desktop: true });
       setFeedback("Desktop notifications enabled for this device.");
     } catch (err) {
       const perm = getNotificationPermissionState();
       setDesktopStatus(perm === "denied" ? "denied" : "error");
       setFeedback(err?.message || "Could not enable desktop notifications.");
+    }
+  };
+
+  const handleToggleDesktop = async () => {
+    if (desktopStatus === "loading") return;
+    if (isDesktopActive) {
+      onUpdatePrefs({ desktop: false });
+      setFeedback("Desktop notifications disabled.");
+      setMenuOpen(false);
+    } else if (desktopStatus === "enabled") {
+      onUpdatePrefs({ desktop: true });
+      setFeedback("Desktop notifications enabled.");
+      setMenuOpen(false);
+    } else {
+      await handleEnableDesktop();
     }
   };
 
@@ -131,6 +184,44 @@ export default function HeaderMenu({
     setFeedback("");
     setMenuOpen(false);
     setActiveModal("settings");
+  };
+
+  const handlePhotoChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setProfileMsg("Please select a valid image file.");
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setProfileMsg("Image must be smaller than 8 MB.");
+      return;
+    }
+    setUploadingPhoto(true);
+    setProfileMsg("");
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 256, 0.82);
+      await updateUserPhoto(dataUrl);
+      setProfileMsg("Profile picture updated.");
+    } catch (err) {
+      setProfileMsg(err?.message || "Could not update profile picture.");
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setUploadingPhoto(true);
+    setProfileMsg("");
+    try {
+      await updateUserPhoto("");
+      setProfileMsg("Profile picture removed.");
+    } catch (err) {
+      setProfileMsg(err?.message || "Could not remove profile picture.");
+    } finally {
+      setUploadingPhoto(false);
+    }
   };
 
   const handleSaveProfile = async (e) => {
@@ -233,22 +324,22 @@ export default function HeaderMenu({
           <button
             type="button"
             role="menuitem"
-            onClick={handleEnableDesktop}
+            onClick={handleToggleDesktop}
             disabled={desktopStatus === "loading"}
             className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-medium hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-60"
           >
             {desktopStatus === "loading" ? (
               <Loader2 className="h-4 w-4 animate-spin text-emerald-400 shrink-0" />
-            ) : desktopStatus === "enabled" ? (
+            ) : isDesktopActive ? (
               <BellRing className="h-4 w-4 text-emerald-400 shrink-0" />
             ) : (
               <Bell className="h-4 w-4 text-slate-300 shrink-0" />
             )}
             <span className="truncate">
-              {desktopStatus === "enabled"
-                ? "Desktop Notifications Enabled"
-                : desktopStatus === "loading"
+              {desktopStatus === "loading"
                 ? "Enabling Notifications..."
+                : isDesktopActive
+                ? "Disable Desktop Notifications"
                 : "Enable Desktop Notifications"}
             </span>
           </button>
@@ -450,15 +541,68 @@ export default function HeaderMenu({
             </div>
 
             <div className="flex flex-col items-center gap-2 py-1">
-              <Avatar
-                uid={currentUser?.uid}
-                name={displayName}
-                email={currentUser?.email}
-                photoURL={currentProfile?.photoURL || currentUser?.photoURL}
-                size="xl"
-                showStatus
-                isOnline
-              />
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPreviewPhotoOpen(true)}
+                  title="View profile photo"
+                  aria-label="View profile photo"
+                  className="rounded-full focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer"
+                >
+                  <Avatar
+                    uid={currentUser?.uid}
+                    name={displayName}
+                    email={currentUser?.email}
+                    photoURL={currentProfile?.photoURL || currentUser?.photoURL}
+                    size="xl"
+                    showStatus
+                    isOnline
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingPhoto}
+                  title="Change profile picture"
+                  aria-label="Change profile picture"
+                  className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-white shadow-md ring-2 ring-white hover:bg-emerald-700 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {uploadingPhoto ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Camera className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoChange}
+                  className="hidden"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 text-xs">
+                <button
+                  type="button"
+                  disabled={uploadingPhoto}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="font-semibold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  {currentProfile?.photoURL ? "Change photo" : "Add photo"}
+                </button>
+                {currentProfile?.photoURL && (
+                  <button
+                    type="button"
+                    disabled={uploadingPhoto}
+                    onClick={handleRemovePhoto}
+                    className="font-semibold text-rose-500 hover:text-rose-600 hover:underline cursor-pointer disabled:opacity-60"
+                  >
+                    Remove photo
+                  </button>
+                )}
+              </div>
+
               <p className="text-xs text-slate-500">{currentUser?.email}</p>
             </div>
 
@@ -599,6 +743,14 @@ export default function HeaderMenu({
           </div>
         </div>
       )}
+      {/* Full-size Photo Preview Modal */}
+      <ImagePreviewModal
+        open={previewPhotoOpen}
+        photoURL={currentProfile?.photoURL || currentUser?.photoURL}
+        name={displayName}
+        email={currentUser?.email}
+        onClose={() => setPreviewPhotoOpen(false)}
+      />
     </div>
   );
 }

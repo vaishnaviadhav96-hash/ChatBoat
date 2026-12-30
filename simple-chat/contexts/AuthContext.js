@@ -33,6 +33,7 @@ const AuthContext = createContext({
   login: async () => {},
   logout: async () => {},
   updateUserName: async () => {},
+  updateUserPhoto: async () => {},
   deleteAccount: async () => {},
 });
 
@@ -215,6 +216,15 @@ export function AuthProvider({ children }) {
     });
   };
 
+  const updateUserPhoto = async (photoURL) => {
+    if (!auth?.currentUser || !db) {
+      throw new Error("You must be signed in to update your profile picture.");
+    }
+    await updateDoc(doc(db, "users", auth.currentUser.uid), {
+      photoURL: photoURL || "",
+    });
+  };
+
   const deleteAccount = async (password) => {
     if (!auth?.currentUser || !db) {
       throw new Error("You must be signed in to delete your profile.");
@@ -265,6 +275,7 @@ export function AuthProvider({ children }) {
         login,
         logout,
         updateUserName,
+        updateUserPhoto,
         deleteAccount,
       }}
     >

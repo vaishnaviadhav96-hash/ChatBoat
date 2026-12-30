@@ -13,6 +13,7 @@ import {
 import Avatar from "./Avatar";
 import BrandLogo from "./BrandLogo";
 import HeaderMenu from "./HeaderMenu";
+import ImagePreviewModal from "./ImagePreviewModal";
 import { formatChatListTime, toDate } from "@/lib/chat";
 
 export default function Sidebar({
@@ -30,6 +31,7 @@ export default function Sidebar({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [showAllUsers, setShowAllUsers] = useState(false);
+  const [previewUser, setPreviewUser] = useState(null);
 
   const usersById = useMemo(() => {
     const map = {};
@@ -130,15 +132,29 @@ export default function Sidebar({
       {/* Current User Profile Strip */}
       <div className="flex items-center justify-between bg-emerald-50/70 px-4 py-2.5 border-b border-emerald-100 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <Avatar
-            uid={currentUser?.uid}
-            name={displayName}
-            email={currentUser?.email}
-            photoURL={currentProfile?.photoURL || currentUser?.photoURL}
-            size="sm"
-            showStatus
-            isOnline
-          />
+          <button
+            type="button"
+            onClick={() =>
+              setPreviewUser({
+                name: displayName,
+                email: currentUser?.email,
+                photoURL: currentProfile?.photoURL || currentUser?.photoURL,
+              })
+            }
+            title="View profile photo"
+            aria-label="View your profile photo"
+            className="rounded-full focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer shrink-0"
+          >
+            <Avatar
+              uid={currentUser?.uid}
+              name={displayName}
+              email={currentUser?.email}
+              photoURL={currentProfile?.photoURL || currentUser?.photoURL}
+              size="sm"
+              showStatus
+              isOnline
+            />
+          </button>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-slate-900">{displayName}</p>
             <p className="truncate text-xs text-emerald-700">{currentUser?.email}</p>
@@ -219,15 +235,28 @@ export default function Sidebar({
                           isSelected ? "bg-emerald-50" : "hover:bg-slate-50"
                         }`}
                       >
-                        <Avatar
-                          uid={user.uid}
-                          name={user.name}
-                          email={user.email}
-                          photoURL={user.photoURL}
-                          size="md"
-                          showStatus
-                          isOnline={online}
-                        />
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewUser({
+                              name: user.name || user.email,
+                              email: user.email,
+                              photoURL: user.photoURL,
+                            });
+                          }}
+                          title="View profile photo"
+                          className="rounded-full cursor-pointer shrink-0"
+                        >
+                          <Avatar
+                            uid={user.uid}
+                            name={user.name}
+                            email={user.email}
+                            photoURL={user.photoURL}
+                            size="md"
+                            showStatus
+                            isOnline={online}
+                          />
+                        </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <p className="truncate text-sm font-semibold text-slate-900">
@@ -305,15 +334,28 @@ export default function Sidebar({
                           : "hover:bg-slate-50"
                       }`}
                     >
-                      <Avatar
-                        uid={otherUser.uid}
-                        name={otherUser.name}
-                        email={otherUser.email}
-                        photoURL={otherUser.photoURL}
-                        size="md"
-                        showStatus
-                        isOnline={online}
-                      />
+                      <div
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPreviewUser({
+                            name: otherUser.name || otherUser.email,
+                            email: otherUser.email,
+                            photoURL: otherUser.photoURL,
+                          });
+                        }}
+                        title="View profile photo"
+                        className="rounded-full cursor-pointer shrink-0"
+                      >
+                        <Avatar
+                          uid={otherUser.uid}
+                          name={otherUser.name}
+                          email={otherUser.email}
+                          photoURL={otherUser.photoURL}
+                          size="md"
+                          showStatus
+                          isOnline={online}
+                        />
+                      </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <p className="truncate text-sm font-semibold text-slate-900">
@@ -370,6 +412,15 @@ export default function Sidebar({
           </div>
         )}
       </div>
+
+      {/* Profile Photo Pop-up */}
+      <ImagePreviewModal
+        open={Boolean(previewUser)}
+        photoURL={previewUser?.photoURL}
+        name={previewUser?.name}
+        email={previewUser?.email}
+        onClose={() => setPreviewUser(null)}
+      />
     </aside>
   );
 }
