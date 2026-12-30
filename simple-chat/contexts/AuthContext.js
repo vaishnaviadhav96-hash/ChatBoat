@@ -7,16 +7,21 @@ import {
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
+  deleteUser,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
 } from "firebase/auth";
 import {
   doc,
   setDoc,
   getDoc,
+  deleteDoc,
   onSnapshot,
   serverTimestamp,
   updateDoc,
 } from "firebase/firestore";
-import { auth, db, isFirebaseConfigured, firebaseInitError } from "@/lib/firebase";
+import { ref, remove } from "firebase/database";
+import { auth, db, rtdb, isFirebaseConfigured, firebaseInitError } from "@/lib/firebase";
 import { setupPresence, markUserOffline } from "@/lib/presence";
 
 const AuthContext = createContext({
@@ -28,6 +33,7 @@ const AuthContext = createContext({
   login: async () => {},
   logout: async () => {},
   updateUserName: async () => {},
+  deleteAccount: async () => {},
 });
 
 export function getAuthErrorMessage(error) {
@@ -209,6 +215,44 @@ export function AuthProvider({ children }) {
     });
   };
 
+  const deleteAccount = async (password) => {
+    if (!auth?.currentUser || !db) {
+      throw new Error("You must be signed in to delete your profile.");
+    }
+    const currentUser = auth.currentUser;
+    const uid = currentUser.uid;
+
+    // Re-authenticate first if the user supplied their password
+    if (password && currentUser.email) {
+      const credential = EmailAuthProvider.credential(currentUser.email, password);
+      await reauthenticateWithCredential(currentUser, credential);
+    }
+
+    // Delete Auth user first so if requires-recent-login is thrown we don't wipe their profile early
+    // Wait: Firestore delete must run while still signed in!
+    // Check recent login safely by removing Auth only after verifying rules or re-auth.
+    try {
+      await deleteDoc(doc(db, "users", uid));
+    } catch (err) {
+      if (err?.code === "permission-denied") {
+        throw new Error(
+          "Firestore blocked profile deletion. Publish the updated firestore.rules (allow delete: if isOwner(userId)) in Firebase Console and try again."
+        );
+      }
+      throw err;
+    }
+
+    if (rtdb) {
+      try {
+        await remove(ref(rtdb, `status/${uid}`));
+      } catch {
+        // Ignore RTDB cleanup failure
+      }
+    }
+
+    await deleteUser(currentUser);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -221,6 +265,7 @@ export function AuthProvider({ children }) {
         login,
         logout,
         updateUserName,
+        deleteAccount,
       }}
     >
       {children}

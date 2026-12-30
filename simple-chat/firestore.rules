@@ -24,7 +24,7 @@ service cloud.firestore {
         && request.resource.data.name is string;
       allow update: if isOwner(userId)
         && request.resource.data.uid == resource.data.uid;
-      allow delete: if false;
+      allow delete: if isOwner(userId);
     }
 
     // Chats collection: only participants can read, create, or update their private chat.

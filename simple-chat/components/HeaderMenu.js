@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   MoreVertical,
   Bell,
@@ -13,6 +14,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
+  Trash2,
 } from "lucide-react";
 import {
   enableDesktopNotifications,
@@ -29,10 +31,11 @@ export default function HeaderMenu({
   notificationPrefs,
   onUpdatePrefs,
 }) {
-  const { updateUserName } = useAuth();
+  const router = useRouter();
+  const { updateUserName, deleteAccount } = useAuth();
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeModal, setActiveModal] = useState(null); // null | "settings" | "profile"
+  const [activeModal, setActiveModal] = useState(null); // null | "settings" | "profile" | "confirm-delete"
   const [desktopStatus, setDesktopStatus] = useState("idle"); // idle | loading | enabled | denied | unsupported | error
   const [feedback, setFeedback] = useState("");
 
@@ -40,6 +43,12 @@ export default function HeaderMenu({
   const [editName, setEditName] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState("");
+
+  // Delete profile state
+  const [deletingProfile, setDeletingProfile] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [needsReauth, setNeedsReauth] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   const menuRef = useRef(null);
 
@@ -140,6 +149,33 @@ export default function HeaderMenu({
       setProfileMsg(err?.message || "Could not update profile.");
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleConfirmDeleteProfile = async () => {
+    if (deletingProfile) return;
+    if (needsReauth && !confirmPassword) {
+      setDeleteError("Please enter your password to confirm permanent deletion.");
+      return;
+    }
+
+    setDeletingProfile(true);
+    setDeleteError("");
+    try {
+      await deleteAccount(needsReauth ? confirmPassword : "");
+      setActiveModal(null);
+      router.replace("/login");
+    } catch (err) {
+      if (err?.code === "auth/requires-recent-login") {
+        setNeedsReauth(true);
+        setDeleteError("For security, please enter your password to permanently delete your profile.");
+      } else if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
+        setDeleteError("Incorrect password. Please try again.");
+      } else {
+        setDeleteError(err?.message || "Could not delete profile. Please try again.");
+      }
+    } finally {
+      setDeletingProfile(false);
     }
   };
 
@@ -456,13 +492,19 @@ export default function HeaderMenu({
                 </p>
               )}
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="flex items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setActiveModal(null)}
-                  className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  onClick={() => {
+                    setDeleteError("");
+                    setNeedsReauth(false);
+                    setConfirmPassword("");
+                    setActiveModal("confirm-delete");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
                 >
-                  Close
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete profile
                 </button>
                 <button
                   type="submit"
@@ -473,6 +515,87 @@ export default function HeaderMenu({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Permanent Delete Profile Confirmation Modal */}
+      {activeModal === "confirm-delete" && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+          onClick={() => {
+            if (!deletingProfile) setActiveModal("profile");
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-900 shadow-2xl border border-slate-100 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900">
+                  Delete profile?
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-500">
+                  Are you sure you want to delete your profile? This action is permanent and will delete your account immediately.
+                </p>
+              </div>
+            </div>
+
+            {needsReauth && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="delete-confirm-password"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Confirm your password
+                </label>
+                <input
+                  id="delete-confirm-password"
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                  autoFocus
+                />
+              </div>
+            )}
+
+            {deleteError && (
+              <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 break-words">
+                {deleteError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingProfile}
+                onClick={() => setActiveModal("profile")}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingProfile}
+                onClick={handleConfirmDeleteProfile}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer disabled:opacity-60"
+              >
+                {deletingProfile ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Deleting...
+                  </>
+                ) : (
+                  "Delete"
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
