@@ -181,6 +181,38 @@ export async function deleteMessageForEveryone({ chatId, messageId, isLastMessag
 }
 
 /**
+ * Updates disappearing messages duration (in seconds, 0 = Off) for a chat.
+ */
+export async function setDisappearingMessages({ chatId, durationSeconds }) {
+  if (!db || !chatId) return;
+  const chatRef = doc(db, "chats", chatId);
+  await updateDoc(chatRef, {
+    disappearingDuration: durationSeconds || 0,
+  });
+}
+
+/**
+ * Clears all messages in a chat for the current user only using batched updates.
+ */
+export async function clearChatForMe({ chatId, userId, messageIds }) {
+  if (!db || !chatId || !userId || !Array.isArray(messageIds) || messageIds.length === 0) {
+    return;
+  }
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < messageIds.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    messageIds.slice(i, i + CHUNK_SIZE).forEach((msgId) => {
+      const msgRef = doc(db, "chats", chatId, "messages", msgId);
+      batch.update(msgRef, {
+        deletedFor: arrayUnion(userId),
+      });
+    });
+    await batch.commit();
+  }
+}
+
+/**
  * Updates typing indicator status for a user in a chat.
  */
 export async function setTypingStatus({ chatId, userId, isTyping }) {

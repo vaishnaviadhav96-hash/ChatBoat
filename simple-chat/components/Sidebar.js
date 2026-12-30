@@ -2,7 +2,6 @@
 
 import { useState, useMemo } from "react";
 import {
-  LogOut,
   Search,
   X,
   MessageSquarePlus,
@@ -13,7 +12,7 @@ import {
 } from "lucide-react";
 import Avatar from "./Avatar";
 import BrandLogo from "./BrandLogo";
-import DesktopNotificationsButton from "./DesktopNotificationsButton";
+import HeaderMenu from "./HeaderMenu";
 import { formatChatListTime, toDate } from "@/lib/chat";
 
 export default function Sidebar({
@@ -26,6 +25,8 @@ export default function Sidebar({
   onLogout,
   loadingChats,
   presenceMap,
+  notificationPrefs,
+  onUpdateNotificationPrefs,
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [showAllUsers, setShowAllUsers] = useState(false);
@@ -116,15 +117,13 @@ export default function Sidebar({
           >
             {showAllUsers ? <MessageSquarePlus className="h-5 w-5" /> : <Users className="h-5 w-5" />}
           </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            title="Log out"
-            aria-label="Log out"
-            className="rounded-full p-2 text-emerald-50 hover:bg-white/15 transition-colors cursor-pointer"
-          >
-            <LogOut className="h-5 w-5" />
-          </button>
+          <HeaderMenu
+            currentUser={currentUser}
+            currentProfile={currentProfile}
+            onLogout={onLogout}
+            notificationPrefs={notificationPrefs}
+            onUpdatePrefs={onUpdateNotificationPrefs}
+          />
         </div>
       </div>
 
@@ -149,12 +148,6 @@ export default function Sidebar({
           Online
         </span>
       </div>
-
-      {/* Desktop Notifications Opt-In */}
-      <DesktopNotificationsButton
-        currentUser={currentUser}
-        currentProfile={currentProfile}
-      />
 
       {/* Search Bar */}
       <div className="px-3 py-2.5 border-b border-slate-100 bg-white shrink-0">

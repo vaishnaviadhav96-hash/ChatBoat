@@ -15,6 +15,9 @@ import {
   Loader2,
   AlertCircle,
   MessageCircle,
+  Search,
+  X,
+  Timer,
 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import {
@@ -24,6 +27,8 @@ import {
   markMessagesAsRead,
   deleteMessageForMe,
   deleteMessageForEveryone,
+  clearChatForMe,
+  setDisappearingMessages,
   setTypingStatus,
   formatDateDivider,
   formatLastSeen,
@@ -32,6 +37,7 @@ import {
 import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
 import EmojiPicker from "./EmojiPicker";
+import ChatHeaderMenu from "./ChatHeaderMenu";
 
 export default function ChatWindow({
   currentUser,
@@ -46,6 +52,10 @@ export default function ChatWindow({
   const [sending, setSending] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [otherTyping, setOtherTyping] = useState(false);
+  const [disappearingDuration, setDisappearingDuration] = useState(0);
+  const [showSearch, setShowSearch] = useState(false);
+  const [messageSearch, setMessageSearch] = useState("");
+  const [clearingChat, setClearingChat] = useState(false);
 
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
@@ -82,18 +92,22 @@ export default function ChatWindow({
     setError("");
     setMessages([]);
     setOtherTyping(false);
+    setDisappearingDuration(0);
+    setShowSearch(false);
+    setMessageSearch("");
 
     ensureChat(currentUser.uid, selectedUser.uid)
       .then(() => {
         if (cancelled) return;
 
-        // Listen to parent chat document for typing indicator
+        // Listen to parent chat document for typing indicator & disappearing timer
         unsubscribeChat = onSnapshot(
           doc(db, "chats", chatId),
           (snap) => {
             if (!snap.exists()) return;
             const data = snap.data();
             setOtherTyping(Boolean(data.typing?.[selectedUser.uid]));
+            setDisappearingDuration(Number(data.disappearingDuration) || 0);
           },
           () => {}
         );
@@ -165,13 +179,31 @@ export default function ChatWindow({
     };
   }, [chatId, currentUser?.uid, selectedUser?.uid]);
 
-  // Filter out messages deleted only for the current user
+  // Filter out messages deleted for the current user, expired disappearing messages, and search query
   const visibleMessages = useMemo(() => {
+    const nowMs = Date.now();
+    const expiryMs = disappearingDuration > 0 ? disappearingDuration * 1000 : 0;
+    const queryLower = messageSearch.trim().toLowerCase();
+
     return messages.filter((m) => {
       const deletedFor = m.deletedFor || [];
-      return !deletedFor.includes(currentUser?.uid);
+      if (deletedFor.includes(currentUser?.uid)) return false;
+
+      if (expiryMs > 0) {
+        const msgDate = toDate(m.timestamp);
+        if (msgDate && nowMs - msgDate.getTime() > expiryMs) {
+          return false;
+        }
+      }
+
+      if (queryLower) {
+        if (m.deletedForEveryone) return false;
+        return (m.text || "").toLowerCase().includes(queryLower);
+      }
+
+      return true;
     });
-  }, [messages, currentUser?.uid]);
+  }, [messages, currentUser?.uid, disappearingDuration, messageSearch]);
 
   // Auto-scroll to the latest message
   useEffect(() => {
@@ -293,6 +325,36 @@ export default function ChatWindow({
     }
   };
 
+  const handleClearChat = async () => {
+    if (!chatId || !currentUser?.uid) return;
+    setClearingChat(true);
+    setError("");
+    try {
+      const idsToClear = messages
+        .filter((m) => !(m.deletedFor || []).includes(currentUser.uid))
+        .map((m) => m.id);
+      await clearChatForMe({
+        chatId,
+        userId: currentUser.uid,
+        messageIds: idsToClear,
+      });
+    } catch (err) {
+      setError(err?.message || "Could not clear chat.");
+    } finally {
+      setClearingChat(false);
+    }
+  };
+
+  const handleSetDisappearing = async (durationSeconds) => {
+    if (!chatId) return;
+    setError("");
+    try {
+      await setDisappearingMessages({ chatId, durationSeconds });
+    } catch (err) {
+      setError(err?.message || "Could not update disappearing messages.");
+    }
+  };
+
   const isOnline =
     otherPresence !== undefined && otherPresence !== null
       ? otherPresence.isOnline
@@ -342,10 +404,68 @@ export default function ChatWindow({
             </p>
           </div>
         </div>
-        <div className="hidden sm:block text-right min-w-0">
-          <p className="truncate text-xs text-slate-400">{selectedUser?.email}</p>
+        <div className="flex items-center gap-1 shrink-0">
+          {disappearingDuration > 0 && (
+            <span
+              className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 border border-emerald-100"
+              title="Disappearing messages active"
+            >
+              <Timer className="h-3 w-3" />
+              {disappearingDuration === 86400
+                ? "24h"
+                : disappearingDuration === 604800
+                ? "7d"
+                : "90d"}
+            </span>
+          )}
+          <ChatHeaderMenu
+            onToggleSearch={() => {
+              setShowSearch((prev) => {
+                if (prev) setMessageSearch("");
+                return !prev;
+              });
+            }}
+            onClearChat={handleClearChat}
+            onCloseChat={onBack}
+            disappearingDuration={disappearingDuration}
+            onSetDisappearing={handleSetDisappearing}
+            clearing={clearingChat}
+          />
         </div>
       </header>
+
+      {/* Inline Message Search Bar */}
+      {showSearch && (
+        <div className="flex items-center gap-2 bg-slate-50 border-b border-slate-200 px-3 sm:px-4 py-2 shrink-0">
+          <div className="relative flex-1 flex items-center">
+            <Search className="absolute left-3 h-4 w-4 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              autoFocus
+              value={messageSearch}
+              onChange={(e) => setMessageSearch(e.target.value)}
+              placeholder="Search messages in this chat..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            />
+          </div>
+          {messageSearch.trim() && (
+            <span className="text-xs font-medium text-slate-500 shrink-0">
+              {visibleMessages.length} found
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowSearch(false);
+              setMessageSearch("");
+            }}
+            aria-label="Close search"
+            className="rounded-full p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-800 cursor-pointer shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Error Banner */}
       {error && (
@@ -458,7 +578,10 @@ export default function ChatWindow({
               onKeyDown={handleKeyDown}
               placeholder="Type a message..."
               aria-label="Message input"
-              className="w-full max-h-32 resize-none rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              inputMode="text"
+              enterKeyHint="send"
+              autoComplete="off"
+              className="w-full max-h-32 resize-none rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
             />
           </div>
 

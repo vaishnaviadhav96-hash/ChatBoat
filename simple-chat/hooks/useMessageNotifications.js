@@ -24,12 +24,14 @@ export function useMessageNotifications({
   allUsers,
   selectedUserId,
   presenceMap,
+  notificationPrefs,
 }) {
   const [notifications, setNotifications] = useState([]);
 
   const allUsersRef = useRef(allUsers);
   const selectedUserIdRef = useRef(selectedUserId);
   const presenceMapRef = useRef(presenceMap);
+  const prefsRef = useRef(notificationPrefs || { muted: false, inApp: true, desktop: true });
 
   const listenersRef = useRef(new Map());
   const seenIdsRef = useRef(new Set());
@@ -49,6 +51,10 @@ export function useMessageNotifications({
   useEffect(() => {
     presenceMapRef.current = presenceMap;
   }, [presenceMap]);
+
+  useEffect(() => {
+    prefsRef.current = notificationPrefs || { muted: false, inApp: true, desktop: true };
+  }, [notificationPrefs]);
 
   const dismissNotification = useCallback((id) => {
     const timer = timersRef.current.get(id);
@@ -124,29 +130,34 @@ export function useMessageNotifications({
 
   const pushNotification = useCallback(
     (payload) => {
-      setNotifications((prev) => {
-        if (prev.some((n) => n.id === payload.id)) {
-          return prev;
-        }
-        const next = [...prev, payload];
-        // Keep only the latest MAX_VISIBLE notifications and clear timers of evicted ones
-        while (next.length > MAX_VISIBLE) {
-          const evicted = next.shift();
-          if (evicted) {
-            const evictedTimer = timersRef.current.get(evicted.id);
-            if (evictedTimer) {
-              clearTimeout(evictedTimer);
-              timersRef.current.delete(evicted.id);
+      const prefs = prefsRef.current || { muted: false, inApp: true, desktop: true };
+      if (prefs.muted) return;
+
+      if (prefs.inApp !== false) {
+        setNotifications((prev) => {
+          if (prev.some((n) => n.id === payload.id)) {
+            return prev;
+          }
+          const next = [...prev, payload];
+          // Keep only the latest MAX_VISIBLE notifications and clear timers of evicted ones
+          while (next.length > MAX_VISIBLE) {
+            const evicted = next.shift();
+            if (evicted) {
+              const evictedTimer = timersRef.current.get(evicted.id);
+              if (evictedTimer) {
+                clearTimeout(evictedTimer);
+                timersRef.current.delete(evicted.id);
+              }
             }
           }
-        }
-        return next;
-      });
+          return next;
+        });
 
-      const timeoutId = setTimeout(() => {
-        dismissNotification(payload.id);
-      }, AUTO_HIDE_MS);
-      timersRef.current.set(payload.id, timeoutId);
+        const timeoutId = setTimeout(() => {
+          dismissNotification(payload.id);
+        }, AUTO_HIDE_MS);
+        timersRef.current.set(payload.id, timeoutId);
+      }
 
       // Show a native browser notification when the tab is hidden/minimized OR
       // when the browser window does not have focus (e.g., user switched to another window).
@@ -155,6 +166,7 @@ export function useMessageNotifications({
         typeof document !== "undefined" && (document.hidden || !document.hasFocus());
 
       if (
+        prefs.desktop !== false &&
         typeof window !== "undefined" &&
         isWindowAway &&
         "Notification" in window &&

@@ -25,6 +25,39 @@ function Dashboard() {
   const [loadingChats, setLoadingChats] = useState(true);
   const [selectedUserId, setSelectedUserId] = useState(null);
   const [presenceMap, setPresenceMap] = useState({});
+  const [notificationPrefs, setNotificationPrefs] = useState({
+    muted: false,
+    inApp: true,
+    desktop: true,
+  });
+
+  // Load persisted notification preferences
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("simple_chat_notification_prefs");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setNotificationPrefs((prev) => ({ ...prev, ...parsed }));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleUpdateNotificationPrefs = (partial) => {
+    setNotificationPrefs((prev) => {
+      const next = { ...prev, ...partial };
+      try {
+        window.localStorage.setItem(
+          "simple_chat_notification_prefs",
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Subscribe to all registered users in Firestore
   useEffect(() => {
@@ -112,6 +145,7 @@ function Dashboard() {
       allUsers,
       selectedUserId,
       presenceMap,
+      notificationPrefs,
     });
 
   // Listen for foreground FCM messages via onMessage() and route to existing toast system
@@ -261,6 +295,8 @@ function Dashboard() {
             onLogout={handleLogout}
             loadingChats={loadingChats}
             presenceMap={presenceMap}
+            notificationPrefs={notificationPrefs}
+            onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
           />
         </div>
 
