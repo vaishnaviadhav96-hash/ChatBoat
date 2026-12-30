@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Avatar from "./Avatar";
 import BrandLogo from "./BrandLogo";
+import DesktopNotificationsButton from "./DesktopNotificationsButton";
 import { formatChatListTime, toDate } from "@/lib/chat";
 
 export default function Sidebar({
@@ -148,6 +149,12 @@ export default function Sidebar({
           Online
         </span>
       </div>
+
+      {/* Desktop Notifications Opt-In */}
+      <DesktopNotificationsButton
+        currentUser={currentUser}
+        currentProfile={currentProfile}
+      />
 
       {/* Search Bar */}
       <div className="px-3 py-2.5 border-b border-slate-100 bg-white shrink-0">

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { subscribeToUserPresence } from "@/lib/presence";
+import { subscribeToForegroundMessages } from "@/lib/firebase-messaging";
 import { useAuth } from "@/contexts/AuthContext";
 import AuthGuard from "@/components/AuthGuard";
 import Sidebar from "@/components/Sidebar";
@@ -12,6 +13,8 @@ import ChatWindow from "@/components/ChatWindow";
 import EmptyChat from "@/components/EmptyChat";
 import BrandLogo from "@/components/BrandLogo";
 import FirebaseSetupBanner from "@/components/FirebaseSetupBanner";
+import MessageNotifications from "@/components/MessageNotifications";
+import { useMessageNotifications } from "@/hooks/useMessageNotifications";
 
 function Dashboard() {
   const router = useRouter();
@@ -101,6 +104,109 @@ function Dashboard() {
     return allUsers.find((u) => u.uid === selectedUserId) || null;
   }, [allUsers, selectedUserId]);
 
+  const { notifications, dismissNotification, dismissForSender, pushExternalNotification } =
+    useMessageNotifications({
+      currentUser: user,
+      chats,
+      loadingChats,
+      allUsers,
+      selectedUserId,
+      presenceMap,
+    });
+
+  // Listen for foreground FCM messages via onMessage() and route to existing toast system
+  useEffect(() => {
+    if (!user?.uid) return;
+    let active = true;
+    let unsubscribe = () => {};
+
+    subscribeToForegroundMessages((payload) => {
+      if (!active) return;
+      const data = payload?.data || {};
+      const notif = payload?.notification || {};
+      const senderId = data.senderId || "";
+      const text = data.text || notif.body || "";
+      if (!senderId || senderId === user.uid || !text) return;
+
+      pushExternalNotification({
+        chatId: data.chatId || "",
+        messageId: data.messageId || payload?.messageId || "",
+        senderId,
+        senderName: data.senderName || notif.title || "",
+        text,
+        timestamp: Date.now(),
+      });
+    }).then((unsub) => {
+      if (active && typeof unsub === "function") {
+        unsubscribe = unsub;
+      } else if (typeof unsub === "function") {
+        unsub();
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [user?.uid, pushExternalNotification]);
+
+  // Open sender's chat when launched via desktop notification URL (?chatWith=<uid>) or SW postMessage
+  useEffect(() => {
+    if (typeof window === "undefined" || !user?.uid) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const chatWith = params.get("chatWith");
+    if (chatWith && chatWith !== user.uid) {
+      setSelectedUserId(chatWith);
+      dismissForSender(chatWith);
+      params.delete("chatWith");
+      const nextUrl =
+        window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
+      window.history.replaceState({}, "", nextUrl);
+    }
+
+    const handleLocalNotifOpen = (event) => {
+      const targetId = event.detail?.senderId;
+      if (targetId && targetId !== user.uid) {
+        setSelectedUserId(targetId);
+        dismissForSender(targetId);
+      }
+    };
+    window.addEventListener("simple-chat:open-chat", handleLocalNotifOpen);
+
+    if (!("serviceWorker" in navigator)) {
+      return () => {
+        window.removeEventListener("simple-chat:open-chat", handleLocalNotifOpen);
+      };
+    }
+    const handleSwMessage = (event) => {
+      if (event.data?.type === "OPEN_CHAT" && event.data?.senderId) {
+        const targetId = event.data.senderId;
+        if (targetId !== user.uid) {
+          setSelectedUserId(targetId);
+          dismissForSender(targetId);
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => {
+      window.removeEventListener("simple-chat:open-chat", handleLocalNotifOpen);
+      navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+    };
+  }, [user?.uid, dismissForSender]);
+
+  const handleSelectUser = (targetUser) => {
+    if (!targetUser?.uid) return;
+    setSelectedUserId(targetUser.uid);
+    dismissForSender(targetUser.uid);
+  };
+
+  const handleNotificationClick = (notification) => {
+    setSelectedUserId(notification.senderId);
+    dismissNotification(notification.id);
+    dismissForSender(notification.senderId);
+  };
+
   const handleLogout = async () => {
     await logout();
     router.replace("/login");
@@ -151,7 +257,7 @@ function Dashboard() {
             allUsers={allUsers}
             chats={chats}
             selectedUserId={selectedUserId}
-            onSelectUser={(u) => setSelectedUserId(u.uid)}
+            onSelectUser={handleSelectUser}
             onLogout={handleLogout}
             loadingChats={loadingChats}
             presenceMap={presenceMap}
@@ -176,6 +282,13 @@ function Dashboard() {
           )}
         </div>
       </div>
+
+      {/* Real-time incoming message notifications */}
+      <MessageNotifications
+        notifications={notifications}
+        onSelectNotification={handleNotificationClick}
+        onDismiss={dismissNotification}
+      />
     </div>
   );
 }
