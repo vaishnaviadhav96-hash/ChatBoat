@@ -16,7 +16,7 @@ import {
   serverTimestamp,
   updateDoc,
 } from "firebase/firestore";
-import { auth, db, isFirebaseConfigured } from "@/lib/firebase";
+import { auth, db, isFirebaseConfigured, firebaseInitError } from "@/lib/firebase";
 import { setupPresence, markUserOffline } from "@/lib/presence";
 
 const AuthContext = createContext({
@@ -215,7 +215,8 @@ export function AuthProvider({ children }) {
         user,
         profile,
         loading,
-        isConfigured: isFirebaseConfigured,
+        isConfigured: isFirebaseConfigured && !firebaseInitError,
+        initError: firebaseInitError,
         register,
         login,
         logout,

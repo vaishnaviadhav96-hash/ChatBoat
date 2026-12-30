@@ -15,7 +15,7 @@ import FirebaseSetupBanner from "@/components/FirebaseSetupBanner";
 
 function Dashboard() {
   const router = useRouter();
-  const { user, profile, logout, isConfigured } = useAuth();
+  const { user, profile, logout, isConfigured, initError } = useAuth();
 
   const [allUsers, setAllUsers] = useState([]);
   const [chats, setChats] = useState([]);
@@ -113,7 +113,7 @@ function Dashboard() {
           <div className="flex justify-center">
             <BrandLogo size="lg" showTagline />
           </div>
-          <FirebaseSetupBanner />
+          <FirebaseSetupBanner errorMessage={initError} />
           <div className="space-y-2 text-sm text-slate-600">
             <p className="font-semibold text-slate-800">Quick setup steps:</p>
             <ol className="list-decimal list-inside space-y-1">
