@@ -1,0 +1,189 @@
+"use client";
+
+import { useEffect, useState, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { subscribeToUserPresence } from "@/lib/presence";
+import { useAuth } from "@/contexts/AuthContext";
+import AuthGuard from "@/components/AuthGuard";
+import Sidebar from "@/components/Sidebar";
+import ChatWindow from "@/components/ChatWindow";
+import EmptyChat from "@/components/EmptyChat";
+import BrandLogo from "@/components/BrandLogo";
+import FirebaseSetupBanner from "@/components/FirebaseSetupBanner";
+
+function Dashboard() {
+  const router = useRouter();
+  const { user, profile, logout, isConfigured } = useAuth();
+
+  const [allUsers, setAllUsers] = useState([]);
+  const [chats, setChats] = useState([]);
+  const [loadingChats, setLoadingChats] = useState(true);
+  const [selectedUserId, setSelectedUserId] = useState(null);
+  const [presenceMap, setPresenceMap] = useState({});
+
+  // Subscribe to all registered users in Firestore
+  useEffect(() => {
+    if (!db || !user?.uid) return;
+
+    const unsubscribe = onSnapshot(
+      collection(db, "users"),
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({
+          uid: d.id,
+          ...d.data(),
+        }));
+        setAllUsers(list);
+      },
+      () => {}
+    );
+
+    return () => unsubscribe();
+  }, [user?.uid]);
+
+  // Subscribe to conversations where current user is a participant
+  useEffect(() => {
+    if (!db || !user?.uid) return;
+
+    setLoadingChats(true);
+    const q = query(
+      collection(db, "chats"),
+      where("participants", "array-contains", user.uid)
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({
+          chatId: d.id,
+          ...d.data(),
+        }));
+        setChats(list);
+        setLoadingChats(false);
+      },
+      () => {
+        setLoadingChats(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user?.uid]);
+
+  // Subscribe to RTDB presence for all other known users
+  const otherUserIdsKey = useMemo(() => {
+    return allUsers
+      .filter((u) => u.uid !== user?.uid)
+      .map((u) => u.uid)
+      .sort()
+      .join(",");
+  }, [allUsers, user?.uid]);
+
+  useEffect(() => {
+    if (!otherUserIdsKey) return;
+    const ids = otherUserIdsKey.split(",").filter(Boolean);
+    const unsubscribers = ids.map((uid) =>
+      subscribeToUserPresence(uid, (status) => {
+        setPresenceMap((prev) => ({
+          ...prev,
+          [uid]: status,
+        }));
+      })
+    );
+
+    return () => {
+      unsubscribers.forEach((unsub) => unsub());
+    };
+  }, [otherUserIdsKey]);
+
+  const selectedUser = useMemo(() => {
+    if (!selectedUserId) return null;
+    return allUsers.find((u) => u.uid === selectedUserId) || null;
+  }, [allUsers, selectedUserId]);
+
+  const handleLogout = async () => {
+    await logout();
+    router.replace("/login");
+  };
+
+  if (!isConfigured) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f0f7f4] p-4">
+        <div className="w-full max-w-lg rounded-3xl bg-white p-6 sm:p-8 shadow-xl border border-slate-100 space-y-5">
+          <div className="flex justify-center">
+            <BrandLogo size="lg" showTagline />
+          </div>
+          <FirebaseSetupBanner />
+          <div className="space-y-2 text-sm text-slate-600">
+            <p className="font-semibold text-slate-800">Quick setup steps:</p>
+            <ol className="list-decimal list-inside space-y-1">
+              <li>Create a Firebase project in the Firebase Console.</li>
+              <li>Enable Email/Password Authentication, Cloud Firestore, and Realtime Database.</li>
+              <li>
+                Copy <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">.env.example</code>{" "}
+                to <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">.env.local</code>{" "}
+                and fill in your Web App keys.
+              </li>
+              <li>
+                Deploy <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">firestore.rules</code>{" "}
+                and <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">database.rules.json</code>.
+              </li>
+              <li>Restart the dev server and refresh this page.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-[100dvh] w-full overflow-hidden bg-[#d1d7db] md:p-3 lg:p-4">
+      <div className="mx-auto flex h-full w-full max-w-[1600px] overflow-hidden bg-white md:rounded-2xl md:shadow-xl md:border md:border-slate-200/80">
+        {/* Left Sidebar: full width on mobile when no chat selected, fixed width on desktop */}
+        <div
+          className={`${
+            selectedUser ? "hidden md:flex" : "flex"
+          } h-full w-full md:w-[360px] lg:w-[390px] shrink-0`}
+        >
+          <Sidebar
+            currentUser={user}
+            currentProfile={profile}
+            allUsers={allUsers}
+            chats={chats}
+            selectedUserId={selectedUserId}
+            onSelectUser={(u) => setSelectedUserId(u.uid)}
+            onLogout={handleLogout}
+            loadingChats={loadingChats}
+            presenceMap={presenceMap}
+          />
+        </div>
+
+        {/* Right Chat Area: full screen on mobile when chat selected */}
+        <div
+          className={`${
+            selectedUser ? "flex" : "hidden md:flex"
+          } h-full min-w-0 flex-1`}
+        >
+          {selectedUser ? (
+            <ChatWindow
+              currentUser={user}
+              selectedUser={selectedUser}
+              otherPresence={presenceMap[selectedUser.uid]}
+              onBack={() => setSelectedUserId(null)}
+            />
+          ) : (
+            <EmptyChat />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <AuthGuard>
+      <Dashboard />
+    </AuthGuard>
+  );
+}
